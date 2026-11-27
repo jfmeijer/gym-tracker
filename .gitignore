@@ -1,0 +1,8 @@
+# Persoonlijke data en testbestanden: nooit online
+_import/
+_test/
+*.json.bak
+.DS_Store
+.claude/
+designs.html
+preview.html
