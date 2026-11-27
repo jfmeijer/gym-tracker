@@ -1,4 +1,4 @@
-const CACHE = "gym-809033d2";
+const CACHE = "gym-cfacc867";
 const FILES = ["./","index.html","app.js","chart.umd.js","manifest.webmanifest","icon-180.png","icon-512.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {

@@ -223,7 +223,7 @@ function suggestion(data, ex) {
       '<button class="ghost" data-act="addExercise">+ Oefening toevoegen</button>' +
       (editMode
         ? '<button class="cta dark" data-act="renameRoutine">Naam wijzigen</button><button class="cta red" data-act="deleteRoutine">Routine verwijderen</button>'
-        : (r.exerciseIds.length ? '<div class="footer"><button class="cta" data-act="startWorkout">Start workout</button></div>' : ""));
+        : "");
   };
 
   function initSt(ex, sug, done) {
@@ -252,8 +252,6 @@ function suggestion(data, ex) {
     const dates = Object.keys(by).sort();
     const hist = dates.slice(-6).reverse().map((d) => '<div><span>' + niceDate(d) + "</span><span>" +
       by[d].sort((a, b) => a.ts - b.ts).map((s) => '<span class="' + (s.reps >= ex.maxReps ? "hit" : "") + '">' + setTxt(ex, s) + "</span>").join(", ") + "</span></div>").join("");
-    const allDone = done.length >= ex.sets;
-    const hasPrev = c.idx > 0, hasNext = c.idx < r.exerciseIds.length - 1;
     return '<div class="bar"><button class="link" data-act="back">‹ ' + esc(r.name) + '</button><button class="link mut" data-act="exSettings">Instellingen</button></div>' +
       '<div class="meta">' + (c.idx + 1) + "/" + r.exerciseIds.length + " · " + ex.sets + " × " + ex.minReps + "–" + ex.maxReps + (ex.bw ? " · LICHAAMSGEWICHT" : " · STAP " + fmt(ex.step) + " KG") + "</div>" +
       "<h1>" + esc(ex.name) + "</h1>" +
@@ -265,8 +263,6 @@ function suggestion(data, ex) {
       '<label class="val"><input class="v" id="inR" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + st.r + '"><span class="u">reps</span></label><button class="rb" data-act="adj" data-arg="r+">+</button></div></div>' +
       '<div class="dots">' + dots + "</div>" +
       '<div class="footer"><button class="cta" data-act="saveSet">Set ' + (done.length + 1) + " opslaan</button></div>" +
-      '<div class="navrow"><button class="link' + (hasPrev ? "" : " hide") + '" data-act="prev">‹ Vorige</button>' +
-      '<button class="' + (allDone && hasNext ? "chip" : "link") + (hasNext ? "" : " hide") + '" data-act="next">Volgende oefening ›</button></div>' +
       '<div class="card"><div class="lab">' + (ex.bw ? "BESTE SET (REPS)" : "KG") + " · " + dates.length + (dates.length === 1 ? " SESSIE" : " SESSIES") + "</div>" +
       (dates.length ? '<div class="chartbox"><canvas id="ch"></canvas></div>' : '<p class="tip">Na je eerste set verschijnt hier je grafiek.</p>') + "</div>" +
       (hist ? '<div class="card"><div class="lab">GESCHIEDENIS</div><div class="hist">' + hist + "</div></div>" : "");
@@ -344,11 +340,6 @@ function suggestion(data, ex) {
     openRoutine: (id) => go({ s: "routine", rid: id }),
     toggleEdit: () => { editMode = !editMode; render(); },
     openFocus: (i) => go({ s: "focus", rid: cur().rid, idx: +i }),
-    startWorkout: () => {
-      const r = getR(cur().rid);
-      let i = r.exerciseIds.findIndex((id) => DATA.exercises[id] && setsOn(DATA, id, today()).length < DATA.exercises[id].sets);
-      go({ s: "focus", rid: r.id, idx: i < 0 ? 0 : i });
-    },
     newRoutine: () => sheet({ title: "Nieuwe routine", fields: [{ label: "NAAM", ph: "Bijv. Pull A" }],
       actions: [{ label: "Maak routine", run: (v, err) => {
         if (!v[0].trim()) { err("Geef de routine een naam."); return false; }
@@ -448,8 +439,6 @@ function suggestion(data, ex) {
         DATA.logs = DATA.logs.filter((l) => l.id !== id); save(); render();
       });
     },
-    prev: () => { if (cur().idx > 0) { cur().idx--; st = null; render(true); } },
-    next: () => { const c = cur(); if (c.idx < getR(c.rid).exerciseIds.length - 1) { c.idx++; st = null; render(true); } },
   };
 
   document.addEventListener("click", (e) => {

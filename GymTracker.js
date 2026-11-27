@@ -272,7 +272,7 @@ function APP() {
       '<button class="ghost" data-act="addExercise">+ Oefening toevoegen</button>' +
       (editMode
         ? '<button class="cta dark" data-act="renameRoutine">Naam wijzigen</button><button class="cta red" data-act="deleteRoutine">Routine verwijderen</button>'
-        : (r.exerciseIds.length ? '<div class="footer"><button class="cta" data-act="startWorkout">Start workout</button></div>' : ""));
+        : "");
   };
 
   function initSt(ex, sug, done) {
@@ -301,8 +301,6 @@ function APP() {
     const dates = Object.keys(by).sort();
     const hist = dates.slice(-6).reverse().map((d) => '<div><span>' + niceDate(d) + "</span><span>" +
       by[d].sort((a, b) => a.ts - b.ts).map((s) => '<span class="' + (s.reps >= ex.maxReps ? "hit" : "") + '">' + setTxt(ex, s) + "</span>").join(", ") + "</span></div>").join("");
-    const allDone = done.length >= ex.sets;
-    const hasPrev = c.idx > 0, hasNext = c.idx < r.exerciseIds.length - 1;
     return '<div class="bar"><button class="link" data-act="back">‹ ' + esc(r.name) + '</button><button class="link mut" data-act="exSettings">Instellingen</button></div>' +
       '<div class="meta">' + (c.idx + 1) + "/" + r.exerciseIds.length + " · " + ex.sets + " × " + ex.minReps + "–" + ex.maxReps + (ex.bw ? " · LICHAAMSGEWICHT" : " · STAP " + fmt(ex.step) + " KG") + "</div>" +
       "<h1>" + esc(ex.name) + "</h1>" +
@@ -314,8 +312,6 @@ function APP() {
       '<label class="val"><input class="v" id="inR" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + st.r + '"><span class="u">reps</span></label><button class="rb" data-act="adj" data-arg="r+">+</button></div></div>' +
       '<div class="dots">' + dots + "</div>" +
       '<div class="footer"><button class="cta" data-act="saveSet">Set ' + (done.length + 1) + " opslaan</button></div>" +
-      '<div class="navrow"><button class="link' + (hasPrev ? "" : " hide") + '" data-act="prev">‹ Vorige</button>' +
-      '<button class="' + (allDone && hasNext ? "chip" : "link") + (hasNext ? "" : " hide") + '" data-act="next">Volgende oefening ›</button></div>' +
       '<div class="card"><div class="lab">' + (ex.bw ? "BESTE SET (REPS)" : "KG") + " · " + dates.length + (dates.length === 1 ? " SESSIE" : " SESSIES") + "</div>" +
       (dates.length ? '<div class="chartbox"><canvas id="ch"></canvas></div>' : '<p class="tip">Na je eerste set verschijnt hier je grafiek.</p>') + "</div>" +
       (hist ? '<div class="card"><div class="lab">GESCHIEDENIS</div><div class="hist">' + hist + "</div></div>" : "");
@@ -393,11 +389,6 @@ function APP() {
     openRoutine: (id) => go({ s: "routine", rid: id }),
     toggleEdit: () => { editMode = !editMode; render(); },
     openFocus: (i) => go({ s: "focus", rid: cur().rid, idx: +i }),
-    startWorkout: () => {
-      const r = getR(cur().rid);
-      let i = r.exerciseIds.findIndex((id) => DATA.exercises[id] && setsOn(DATA, id, today()).length < DATA.exercises[id].sets);
-      go({ s: "focus", rid: r.id, idx: i < 0 ? 0 : i });
-    },
     newRoutine: () => sheet({ title: "Nieuwe routine", fields: [{ label: "NAAM", ph: "Bijv. Pull A" }],
       actions: [{ label: "Maak routine", run: (v, err) => {
         if (!v[0].trim()) { err("Geef de routine een naam."); return false; }
@@ -497,8 +488,6 @@ function APP() {
         DATA.logs = DATA.logs.filter((l) => l.id !== id); save(); render();
       });
     },
-    prev: () => { if (cur().idx > 0) { cur().idx--; st = null; render(true); } },
-    next: () => { const c = cur(); if (c.idx < getR(c.rid).exerciseIds.length - 1) { c.idx++; st = null; render(true); } },
   };
 
   document.addEventListener("click", (e) => {
@@ -557,8 +546,8 @@ h1{font-size:36px;font-weight:900;letter-spacing:-.025em;line-height:1.02;margin
 .cta{background:var(--acc);color:var(--ink);border-radius:20px;padding:18px;font-weight:900;font-size:17px;text-align:center;width:100%;transition:transform .12s}
 .cta.dark{background:var(--btn);color:var(--fg)}
 .cta.red{background:#2A1514;color:var(--red)}
-.footer{position:sticky;bottom:calc(env(safe-area-inset-bottom) + 10px);z-index:2}
-.footer:before{content:"";position:absolute;left:-20px;right:-20px;top:-14px;bottom:-14px;background:linear-gradient(to bottom,rgba(11,11,12,0),var(--bg) 35%);z-index:-1}
+.footer{position:sticky;bottom:0;z-index:2;padding:10px 0 calc(env(safe-area-inset-bottom) + 10px)}
+.footer:before{content:"";position:absolute;left:-20px;right:-20px;top:-14px;bottom:0;background:linear-gradient(to bottom,rgba(11,11,12,0),var(--bg) 35%);z-index:-1}
 .lab{font-size:11px;color:var(--mut);letter-spacing:.08em;font-weight:600;margin-bottom:6px}
 .big{display:flex;align-items:center;justify-content:space-between}
 .v{font-size:62px;font-weight:900;letter-spacing:-.04em;line-height:1}
