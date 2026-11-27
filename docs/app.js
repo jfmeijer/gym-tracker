@@ -43,9 +43,20 @@ function nextRoutine(data) {
   if (!list.length) return null;
   return list.slice().sort((a, b) => (routineLastDate(data, a) || "").localeCompare(routineLastDate(data, b) || ""))[0];
 }
+function setTxt(ex, s) { return ex.bw ? String(s.reps) : fmt(s.weight) + "×" + s.reps; }
 function suggestion(data, ex) {
   const prev = lastSession(data, ex.id);
-  if (!prev) return { type: "new", weight: null, reps: [], label: "Nieuw", text: "Nog geen data. Kies een startgewicht." };
+  if (!prev) return { type: "new", weight: ex.bw ? 0 : null, reps: [], label: "Nieuw",
+    text: ex.bw ? "Nog geen data. Doe zoveel nette reps als je kunt." : "Nog geen data. Kies een startgewicht." };
+  // Lichaamsgewicht: geen kg om te verhogen, dus elke keer 1 rep per set erbij.
+  if (ex.bw) {
+    const done = prev.sets.slice(0, ex.sets).map((s) => s.reps);
+    const reps = [];
+    for (let i = 0; i < ex.sets; i++) reps.push(done[i] != null ? done[i] + 1 : ex.minReps);
+    const summary = done.join("/") + " reps";
+    return { type: "rep", weight: 0, reps, summary, label: "+1 rep",
+      text: "Vorige keer (" + niceDate(prev.date) + ") " + done.join("/") + ". Probeer " + reps.join("/") + "." };
+  }
   const top = Math.max.apply(null, prev.sets.map((s) => s.weight));
   const topSets = prev.sets.filter((s) => s.weight === top);
   const summary = fmt(top) + " kg × " + topSets.map((s) => s.reps).join("/");
@@ -74,6 +85,12 @@ function suggestion(data, ex) {
   const DEF = { sets: 3, minReps: 8, maxReps: 12, step: 2.5 };
 
   let stack = [{ s: "home" }];
+  // Eenmalig: oefeningen die je met lichaamsgewicht doet daarop zetten.
+  if (!DATA.bwDefaults) {
+    Object.values(DATA.exercises).forEach((e) => { if (/^(leg raises?|tricep(s)? dips?)$/i.test(e.name.trim())) e.bw = true; });
+    DATA.bwDefaults = true;
+    if (DATA.routines.length) setTimeout(save, 0);
+  }
   if (START_ROUTINE && DATA.routines.some((r) => r.id === START_ROUTINE)) stack.push({ s: "routine", rid: START_ROUTINE });
   let st = null, editMode = false, chart = null;
 
@@ -106,8 +123,10 @@ function suggestion(data, ex) {
     el.innerHTML = '<div class="sheet"><div class="handle"></div>' +
       (o.title ? "<h2>" + esc(o.title) + "</h2>" : "") +
       (o.text ? '<p class="tip">' + esc(o.text) + "</p>" : "") +
-      (fields.length ? '<div class="fields">' + fields.map((f, i) =>
-        '<label class="field"' + (f.half ? "" : ' style="grid-column:span 2"') + "><span>" + esc(f.label) + '</span><input id="f' + i + '" value="' +
+      (fields.length ? '<div class="fields">' + fields.map((f, i) => f.toggle
+        ? '<button type="button" class="tog' + (f.value ? " on" : "") + '" id="f' + i + '" style="grid-column:span 2"><span><b>' + esc(f.label) + "</b>" +
+          (f.hint ? '<span class="tip">' + esc(f.hint) + "</span>" : "") + '</span><i></i></button>'
+        : '<label class="field"' + (f.half ? "" : ' style="grid-column:span 2"') + "><span>" + esc(f.label) + '</span><input id="f' + i + '" value="' +
         esc(f.value == null ? "" : f.value) + '" placeholder="' + esc(f.ph || "") + '"' + (f.num ? ' inputmode="decimal"' : ' autocapitalize="sentences" autocomplete="off"') + "></label>" +
         (i === 0 && o.suggest ? '<div class="sugs" id="fsug" style="grid-column:span 2"></div>' : "")).join("") + "</div>" : "") +
       '<div class="err" id="ferr"></div>' +
@@ -117,7 +136,7 @@ function suggestion(data, ex) {
     requestAnimationFrame(() => el.classList.add("show"));
     const close = () => { el.classList.remove("show"); setTimeout(() => el.remove(), 220); };
     const err = (m) => { el.querySelector("#ferr").textContent = m; };
-    const vals = () => fields.map((_, k) => el.querySelector("#f" + k).value);
+    const vals = () => fields.map((f, k) => { const x = el.querySelector("#f" + k); return f.toggle ? (x.classList.contains("on") ? "1" : "") : x.value; });
     let sugs = [];
     const showSugs = () => {
       if (!o.suggest) return;
@@ -131,6 +150,8 @@ function suggestion(data, ex) {
       if (e.target === el) return close();
       const sb = e.target.closest("button[data-s]");
       if (sb) { sugs[+sb.dataset.s].run(); return close(); }
+      const tg = e.target.closest(".tog");
+      if (tg) { tg.classList.toggle("on"); err(""); return; }
       const b = e.target.closest("button[data-i]");
       if (!b) return;
       const i = +b.dataset.i;
@@ -153,15 +174,16 @@ function suggestion(data, ex) {
       { label: "STAP (KG)", value: fmt(ex.step), num: true, half: true },
       { label: "MIN REPS", value: ex.minReps, num: true, half: true },
       { label: "MAX REPS", value: ex.maxReps, num: true, half: true },
+      { label: "Lichaamsgewicht", toggle: true, value: !!ex.bw, hint: "Geen kg, alleen reps bijhouden (bijv. dips, leg raises)" },
     ];
   }
   function readExercise(v, err) {
-    const name = v[0].trim(), sets = num(v[1]), step = num(v[2]), min = num(v[3]), max = num(v[4]);
+    const name = v[0].trim(), sets = num(v[1]), step = num(v[2]) || 1, min = num(v[3]), max = num(v[4]), bw = !!v[5];
     if (!name) { err("Geef de oefening een naam."); return null; }
     if (!sets || sets < 1 || sets > 10) { err("Sets moet tussen 1 en 10 liggen."); return null; }
     if (!step || step <= 0) { err("Stap moet groter dan 0 zijn."); return null; }
     if (!min || !max || min < 1 || max < min) { err("Max reps moet gelijk of hoger zijn dan min reps."); return null; }
-    return { name, sets: Math.round(sets), step, minReps: Math.round(min), maxReps: Math.round(max) };
+    return { name, sets: Math.round(sets), step, minReps: Math.round(min), maxReps: Math.round(max), bw };
   }
 
   // ---------- Schermen ----------
@@ -187,7 +209,7 @@ function suggestion(data, ex) {
       if (!ex) return "";
       const done = setsOn(DATA, id, today());
       const sug = suggestion(DATA, ex);
-      const sub = done.length ? "Vandaag: " + done.map((s) => fmt(s.weight) + "×" + s.reps).join(", ") : (sug.summary || "Doel " + ex.sets + " × " + ex.minReps + "–" + ex.maxReps);
+      const sub = done.length ? "Vandaag: " + done.map((s) => setTxt(ex, s)).join(", ") + (ex.bw ? " reps" : "") : (sug.summary || "Doel " + ex.sets + " × " + ex.minReps + "–" + ex.maxReps);
       let right;
       if (editMode) right = '<span class="mini" data-act="moveUp" data-arg="' + i + '">↑</span><span class="mini" data-act="moveDown" data-arg="' + i + '">↓</span><span class="mini red" data-act="removeEx" data-arg="' + i + '">×</span>';
       else if (done.length >= ex.sets) right = '<span class="chip outline">✓ ' + done.length + "</span>";
@@ -206,7 +228,7 @@ function suggestion(data, ex) {
 
   function initSt(ex, sug, done) {
     const last = done[done.length - 1];
-    st = { exId: ex.id, w: last ? last.weight : (sug.weight != null ? sug.weight : 20), r: sug.reps[done.length] || (last ? last.reps : ex.minReps) };
+    st = { exId: ex.id, w: ex.bw ? 0 : last ? last.weight : (sug.weight != null ? sug.weight : 20), r: sug.reps[done.length] || (last ? last.reps : ex.minReps) };
   }
 
   S.focus = (c) => {
@@ -217,35 +239,35 @@ function suggestion(data, ex) {
     const done = setsOn(DATA, ex.id, today());
     if (!st || st.exId !== ex.id) initSt(ex, sug, done);
     const target = sug.reps.length ? sug.reps : Array(ex.sets).fill(ex.minReps);
-    const chipTxt = sug.type === "up" ? "↑ Tijd voor " + fmt(sug.weight) + " kg" : sug.type === "rep" ? "+1 rep · doel " + sug.reps.join("/") : "Nieuw · kies je startgewicht";
+    const chipTxt = sug.type === "up" ? "↑ Tijd voor " + fmt(sug.weight) + " kg" : sug.type === "rep" ? "+1 rep · doel " + sug.reps.join("/") : ex.bw ? "Nieuw" : "Nieuw · kies je startgewicht";
     let dots = "";
     for (let i = 0; i < Math.max(ex.sets, done.length); i++) {
       const s = done[i];
       dots += s
-        ? '<button class="dot done" data-act="delSet" data-arg="' + s.id + '"><b>' + fmt(s.weight) + "</b>&nbsp;× " + s.reps + "</button>"
+        ? '<button class="dot done" data-act="delSet" data-arg="' + s.id + '">' + (ex.bw ? "<b>" + s.reps + "</b>&nbsp;reps" : "<b>" + fmt(s.weight) + "</b>&nbsp;× " + s.reps) + "</button>"
         : '<div class="dot">doel ' + (target[i] || ex.minReps) + "</div>";
     }
     const by = {};
     DATA.logs.filter((l) => l.exerciseId === ex.id).forEach((l) => (by[l.date] = by[l.date] || []).push(l));
     const dates = Object.keys(by).sort();
     const hist = dates.slice(-6).reverse().map((d) => '<div><span>' + niceDate(d) + "</span><span>" +
-      by[d].sort((a, b) => a.ts - b.ts).map((s) => '<span class="' + (s.reps >= ex.maxReps ? "hit" : "") + '">' + fmt(s.weight) + "×" + s.reps + "</span>").join(", ") + "</span></div>").join("");
+      by[d].sort((a, b) => a.ts - b.ts).map((s) => '<span class="' + (s.reps >= ex.maxReps ? "hit" : "") + '">' + setTxt(ex, s) + "</span>").join(", ") + "</span></div>").join("");
     const allDone = done.length >= ex.sets;
     const hasPrev = c.idx > 0, hasNext = c.idx < r.exerciseIds.length - 1;
     return '<div class="bar"><button class="link" data-act="back">‹ ' + esc(r.name) + '</button><button class="link mut" data-act="exSettings">Instellingen</button></div>' +
-      '<div class="meta">' + (c.idx + 1) + "/" + r.exerciseIds.length + " · " + ex.sets + " × " + ex.minReps + "–" + ex.maxReps + " · STAP " + fmt(ex.step) + " KG</div>" +
+      '<div class="meta">' + (c.idx + 1) + "/" + r.exerciseIds.length + " · " + ex.sets + " × " + ex.minReps + "–" + ex.maxReps + (ex.bw ? " · LICHAAMSGEWICHT" : " · STAP " + fmt(ex.step) + " KG") + "</div>" +
       "<h1>" + esc(ex.name) + "</h1>" +
       '<span class="chip self' + (sug.type === "up" ? "" : " dim") + '">' + chipTxt + '</span><p class="tip">' + esc(sug.text) + "</p>" +
       '<label class="card note"><div class="lab">NOTITIE</div><textarea id="note" rows="1" placeholder="Bijv. stoel stand 4, brede grip">' + esc(ex.note || "") + "</textarea></label>" +
-      '<div class="card"><div class="lab">GEWICHT</div><div class="big"><button class="rb" data-act="adj" data-arg="w-">−</button>' +
-      '<label class="val"><input class="v" id="inW" inputmode="decimal" autocomplete="off" value="' + fmt(st.w) + '"><span class="u">kg</span></label><button class="rb" data-act="adj" data-arg="w+">+</button></div></div>' +
+      (ex.bw ? "" : '<div class="card"><div class="lab">GEWICHT</div><div class="big"><button class="rb" data-act="adj" data-arg="w-">−</button>' +
+      '<label class="val"><input class="v" id="inW" inputmode="decimal" autocomplete="off" value="' + fmt(st.w) + '"><span class="u">kg</span></label><button class="rb" data-act="adj" data-arg="w+">+</button></div></div>') +
       '<div class="card"><div class="lab">REPS</div><div class="big"><button class="rb" data-act="adj" data-arg="r-">−</button>' +
       '<label class="val"><input class="v" id="inR" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="' + st.r + '"><span class="u">reps</span></label><button class="rb" data-act="adj" data-arg="r+">+</button></div></div>' +
       '<div class="dots">' + dots + "</div>" +
       '<div class="footer"><button class="cta" data-act="saveSet">Set ' + (done.length + 1) + " opslaan</button></div>" +
       '<div class="navrow"><button class="link' + (hasPrev ? "" : " hide") + '" data-act="prev">‹ Vorige</button>' +
       '<button class="' + (allDone && hasNext ? "chip" : "link") + (hasNext ? "" : " hide") + '" data-act="next">Volgende oefening ›</button></div>' +
-      '<div class="card"><div class="lab">KG · ' + dates.length + (dates.length === 1 ? " SESSIE" : " SESSIES") + "</div>" +
+      '<div class="card"><div class="lab">' + (ex.bw ? "BESTE SET (REPS)" : "KG") + " · " + dates.length + (dates.length === 1 ? " SESSIE" : " SESSIES") + "</div>" +
       (dates.length ? '<div class="chartbox"><canvas id="ch"></canvas></div>' : '<p class="tip">Na je eerste set verschijnt hier je grafiek.</p>') + "</div>" +
       (hist ? '<div class="card"><div class="lab">GESCHIEDENIS</div><div class="hist">' + hist + "</div></div>" : "");
   };
@@ -256,7 +278,7 @@ function suggestion(data, ex) {
     if (typeof Chart === "undefined") { cv.parentNode.innerHTML = '<p class="tip">Grafiek niet beschikbaar: open de app één keer met internet om Chart.js te downloaden.</p>'; return; }
     const ex = DATA.exercises[getR(c.rid).exerciseIds[c.idx]];
     const by = {};
-    DATA.logs.filter((l) => l.exerciseId === ex.id).forEach((l) => (by[l.date] = Math.max(by[l.date] || 0, l.weight)));
+    DATA.logs.filter((l) => l.exerciseId === ex.id).forEach((l) => (by[l.date] = Math.max(by[l.date] || 0, ex.bw ? l.reps : l.weight)));
     const dates = Object.keys(by).sort();
     const ctx = cv.getContext("2d");
     const g = ctx.createLinearGradient(0, 0, 0, 130);
@@ -267,7 +289,7 @@ function suggestion(data, ex) {
       data: { labels: dates.map(niceDate), datasets: [{ data: vals, borderColor: "#D4FF3A", backgroundColor: g, fill: true, cubicInterpolationMode: "monotone", borderWidth: 3,
         pointRadius: (p) => (p.dataIndex === vals.length - 1 ? 5 : 0), pointBackgroundColor: "#D4FF3A" }] },
       options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false },
-        tooltip: { displayColors: false, callbacks: { label: (t) => fmt(t.parsed.y) + " kg" } } },
+        tooltip: { displayColors: false, callbacks: { label: (t) => fmt(t.parsed.y) + (ex.bw ? " reps" : " kg") } } },
         scales: { x: { display: false }, y: { min: Math.max(0, Math.floor(Math.min.apply(null, vals) - 5)), grid: { color: "#26262B" }, border: { display: false },
           ticks: { color: "#8A8A8F", font: { size: 11 }, maxTicksLimit: 4, callback: (v) => fmt(v) } } } },
     });
@@ -415,7 +437,7 @@ function suggestion(data, ex) {
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       const sug = suggestion(DATA, ex);
       const n = setsOn(DATA, ex.id, today()).length;
-      DATA.logs.push({ id: uid(), date: today(), ts: Date.now(), exerciseId: ex.id, weight: st.w, reps: st.r });
+      DATA.logs.push({ id: uid(), date: today(), ts: Date.now(), exerciseId: ex.id, weight: ex.bw ? 0 : st.w, reps: st.r });
       if (sug.reps[n + 1]) st.r = sug.reps[n + 1];
       save(); render();
       toast(n + 1 >= ex.sets ? "Laatste set gehaald" : "Set " + (n + 1) + " opgeslagen");
