@@ -189,14 +189,36 @@ function suggestion(data, ex) {
   // ---------- Schermen ----------
   const S = {};
 
+  // Weekkaart: hoe vaak je deze week trainde (doel 3) en wat klaar is voor meer gewicht.
+  const WEEK_GOAL = 3;
+  function isoOf(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function weekCard() {
+    const now = new Date(), mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+    const trained = new Set(DATA.logs.map((l) => l.date));
+    const days = [];
+    for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(mon.getDate() + i); days.push(isoOf(d)); }
+    const n = days.filter((d) => trained.has(d)).length;
+    const ids = [...new Set(DATA.routines.flatMap((r) => r.exerciseIds))].filter((id) => DATA.exercises[id]);
+    const ups = ids.filter((id) => suggestion(DATA, DATA.exercises[id]).type === "up").length;
+    const last = [...trained].sort().pop();
+    const line = ups ? ups + (ups === 1 ? " oefening klaar" : " oefeningen klaar") + " voor meer gewicht ↑" : last ? "Laatst getraind: " + niceDate(last) : "Nog niet getraind. Succes!";
+    return '<div class="hero"><div class="hero-top"><span>DEZE WEEK</span><span>' + (n >= WEEK_GOAL ? "Doel gehaald ✓" : "Doel " + WEEK_GOAL + "×") + "</span></div>" +
+      '<div class="hero-num">' + n + "<span>/" + WEEK_GOAL + "</span></div>" +
+      '<div class="week">' + days.map((d, i) => '<div class="wd' + (trained.has(d) ? " on" : "") + (d === today() ? " now" : "") + '"><i></i>' + "MDWDVZZ"[i] + "</div>").join("") + "</div>" +
+      '<div class="hero-line">' + esc(line) + "</div></div>";
+  }
+
   S.home = () => {
     const dl = new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" }).toUpperCase();
-    return '<div class="bar"></div><div class="meta">' + dl + "</div><h1>Workouts</h1>" +
+    return '<div class="bar"></div><div class="meta">' + dl + "</div><h1>Workouts</h1>" + weekCard() +
       (DATA.routines.length ? "" : '<p class="empty">Nog geen routines. Maak hieronder je eerste.</p>') +
-      DATA.routines.map((r) =>
-        '<button class="card row" data-act="openRoutine" data-arg="' + r.id + '"><div class="grow"><div class="title">' + esc(r.name) +
-        '</div><div class="sub">' + r.exerciseIds.length + " oefeningen · laatst " + niceDate(routineLastDate(DATA, r)) + "</div></div>" +
-        '<span class="chev">›</span></button>').join("") +
+      DATA.routines.map((r) => {
+        const ups = r.exerciseIds.filter((id) => DATA.exercises[id] && suggestion(DATA, DATA.exercises[id]).type === "up").length;
+        const doneToday = r.exerciseIds.filter((id) => setsOn(DATA, id, today()).length).length;
+        const right = doneToday ? '<span class="chip outline">✓ ' + doneToday + "/" + r.exerciseIds.length + "</span>" : ups ? '<span class="chip">' + ups + " ↑</span>" : '<span class="chev">›</span>';
+        return '<button class="card row" data-act="openRoutine" data-arg="' + r.id + '"><span class="bar-acc"></span><div class="grow"><div class="title">' + esc(r.name) +
+          '</div><div class="sub">' + r.exerciseIds.length + " oefeningen · laatst " + niceDate(routineLastDate(DATA, r)) + "</div></div>" + right + "</button>";
+      }).join("") +
       '<button class="ghost" data-act="newRoutine">+ Nieuwe routine</button>' +
       (IS_WEB_APP ? '<button class="link mut full" data-act="backup">Back-up & importeren</button>' : "");
   };

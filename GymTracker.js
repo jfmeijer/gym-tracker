@@ -238,14 +238,36 @@ function APP() {
   // ---------- Schermen ----------
   const S = {};
 
+  // Weekkaart: hoe vaak je deze week trainde (doel 3) en wat klaar is voor meer gewicht.
+  const WEEK_GOAL = 3;
+  function isoOf(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function weekCard() {
+    const now = new Date(), mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+    const trained = new Set(DATA.logs.map((l) => l.date));
+    const days = [];
+    for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(mon.getDate() + i); days.push(isoOf(d)); }
+    const n = days.filter((d) => trained.has(d)).length;
+    const ids = [...new Set(DATA.routines.flatMap((r) => r.exerciseIds))].filter((id) => DATA.exercises[id]);
+    const ups = ids.filter((id) => suggestion(DATA, DATA.exercises[id]).type === "up").length;
+    const last = [...trained].sort().pop();
+    const line = ups ? ups + (ups === 1 ? " oefening klaar" : " oefeningen klaar") + " voor meer gewicht ↑" : last ? "Laatst getraind: " + niceDate(last) : "Nog niet getraind. Succes!";
+    return '<div class="hero"><div class="hero-top"><span>DEZE WEEK</span><span>' + (n >= WEEK_GOAL ? "Doel gehaald ✓" : "Doel " + WEEK_GOAL + "×") + "</span></div>" +
+      '<div class="hero-num">' + n + "<span>/" + WEEK_GOAL + "</span></div>" +
+      '<div class="week">' + days.map((d, i) => '<div class="wd' + (trained.has(d) ? " on" : "") + (d === today() ? " now" : "") + '"><i></i>' + "MDWDVZZ"[i] + "</div>").join("") + "</div>" +
+      '<div class="hero-line">' + esc(line) + "</div></div>";
+  }
+
   S.home = () => {
     const dl = new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" }).toUpperCase();
-    return '<div class="bar"></div><div class="meta">' + dl + "</div><h1>Workouts</h1>" +
+    return '<div class="bar"></div><div class="meta">' + dl + "</div><h1>Workouts</h1>" + weekCard() +
       (DATA.routines.length ? "" : '<p class="empty">Nog geen routines. Maak hieronder je eerste.</p>') +
-      DATA.routines.map((r) =>
-        '<button class="card row" data-act="openRoutine" data-arg="' + r.id + '"><div class="grow"><div class="title">' + esc(r.name) +
-        '</div><div class="sub">' + r.exerciseIds.length + " oefeningen · laatst " + niceDate(routineLastDate(DATA, r)) + "</div></div>" +
-        '<span class="chev">›</span></button>').join("") +
+      DATA.routines.map((r) => {
+        const ups = r.exerciseIds.filter((id) => DATA.exercises[id] && suggestion(DATA, DATA.exercises[id]).type === "up").length;
+        const doneToday = r.exerciseIds.filter((id) => setsOn(DATA, id, today()).length).length;
+        const right = doneToday ? '<span class="chip outline">✓ ' + doneToday + "/" + r.exerciseIds.length + "</span>" : ups ? '<span class="chip">' + ups + " ↑</span>" : '<span class="chev">›</span>';
+        return '<button class="card row" data-act="openRoutine" data-arg="' + r.id + '"><span class="bar-acc"></span><div class="grow"><div class="title">' + esc(r.name) +
+          '</div><div class="sub">' + r.exerciseIds.length + " oefeningen · laatst " + niceDate(routineLastDate(DATA, r)) + "</div></div>" + right + "</button>";
+      }).join("") +
       '<button class="ghost" data-act="newRoutine">+ Nieuwe routine</button>' +
       (IS_WEB_APP ? '<button class="link mut full" data-act="backup">Back-up & importeren</button>' : "");
   };
@@ -596,6 +618,19 @@ input.v::placeholder{color:#4A4A50}
 .sugs .lab{margin:4px 0 0}
 .sug{display:flex;justify-content:space-between;align-items:baseline;box-shadow:inset 0 0 0 1.5px var(--acc)}
 .sug .u{font-size:13px}
+.hero{background:var(--acc);color:var(--ink);border-radius:28px;padding:18px 18px 16px;display:flex;flex-direction:column;gap:6px}
+.hero-top{display:flex;justify-content:space-between;font-size:11px;font-weight:800;letter-spacing:.08em;opacity:.75}
+.hero-num{font-size:64px;font-weight:900;letter-spacing:-.04em;line-height:.95}
+.hero-num span{font-size:28px;opacity:.45;margin-left:2px}
+.week{display:flex;justify-content:space-between;margin-top:6px}
+.wd{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;font-weight:800;opacity:.6;width:32px}
+.wd i{width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(17,17,17,.35)}
+.wd.on{opacity:1}
+.wd.on i{background:var(--ink);box-shadow:none}
+.wd.now{opacity:1}
+.wd.now:not(.on) i{box-shadow:inset 0 0 0 2.5px var(--ink)}
+.hero-line{font-size:14px;font-weight:700;margin-top:6px;padding-top:10px;border-top:1.5px solid rgba(17,17,17,.15)}
+.bar-acc{width:4px;align-self:stretch;border-radius:4px;background:var(--acc);flex:none;margin:2px 4px 2px -4px}
 .tog{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--card2);border-radius:14px;padding:12px 14px;width:100%}
 .tog b{display:block;font-size:16px}
 .tog .tip{display:block;margin-top:2px}
