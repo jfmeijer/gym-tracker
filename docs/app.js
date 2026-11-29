@@ -34,9 +34,28 @@ function lastSession(data, exId) {
   const date = dates.sort().pop();
   return { date, sets: setsOn(data, exId, date) };
 }
+function routinesOn(data, date) {
+  const logs = data.logs.filter((l) => l.date === date);
+  if (!logs.length) return [];
+  const tagged = [...new Set(logs.map((l) => l.rid))].filter((id) => data.routines.some((r) => r.id === id));
+  if (tagged.length) return tagged;
+  const done = new Set(logs.map((l) => l.exerciseId));
+  let best = null, bs = 0;
+  data.routines.forEach((r) => {
+    let own = 0, any = 0;
+    r.exerciseIds.forEach((id) => {
+      if (!done.has(id)) return;
+      any++;
+      if (!data.routines.some((o) => o !== r && o.exerciseIds.includes(id))) own++;
+    });
+    const s = own * 1000 + any;
+    if (s > bs) { bs = s; best = r; }
+  });
+  return best ? [best.id] : [];
+}
 function routineLastDate(data, r) {
-  const dates = data.logs.filter((l) => r.exerciseIds.includes(l.exerciseId)).map((l) => l.date);
-  return dates.length ? dates.sort().pop() : null;
+  const dates = [...new Set(data.logs.filter((l) => l.rid === r.id || r.exerciseIds.includes(l.exerciseId)).map((l) => l.date))].sort().reverse();
+  return dates.find((d) => routinesOn(data, d).includes(r.id)) || null;
 }
 function nextRoutine(data) {
   const list = data.routines.filter((r) => r.exerciseIds.length);
@@ -102,6 +121,24 @@ function suggestion(data, ex) {
   const sessions = (exId) => new Set(DATA.logs.filter((l) => l.exerciseId === exId).map((l) => l.date)).size;
   const lc = (s) => String(s || "").trim().toLowerCase();
 
+  // Accentkleur: zelf in te stellen (hex). Tekst op de accentkleur wordt zwart of wit, wat het best leesbaar is.
+  const DEFAULT_ACC = "#D4FF3A";
+  let ACC = {};
+  function normHex(v) {
+    let h = String(v || "").trim().replace(/^#/, "").toUpperCase();
+    if (/^[0-9A-F]{3}$/.test(h)) h = h.split("").map((c) => c + c).join("");
+    return /^[0-9A-F]{6}$/.test(h) ? "#" + h : null;
+  }
+  function applyAccent(c) {
+    c = normHex(c) || DEFAULT_ACC;
+    const n = parseInt(c.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const light = (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55;
+    ACC = { hex: c, rgb: r + "," + g + "," + b };
+    const s = document.documentElement.style;
+    s.setProperty("--acc", c); s.setProperty("--ink", light ? "#111" : "#FFF");
+  }
+  applyAccent(DATA.accent);
+
   function save() {
     if (window.__persist) window.__persist(DATA);
     window.__dirty = true;
@@ -128,13 +165,14 @@ function suggestion(data, ex) {
           (f.hint ? '<span class="tip">' + esc(f.hint) + "</span>" : "") + '</span><i></i></button>'
         : '<label class="field"' + (f.half ? "" : ' style="grid-column:span 2"') + "><span>" + esc(f.label) + '</span><input id="f' + i + '" value="' +
         esc(f.value == null ? "" : f.value) + '" placeholder="' + esc(f.ph || "") + '"' + (f.num ? ' inputmode="decimal"' : ' autocapitalize="sentences" autocomplete="off"') + "></label>" +
-        (i === 0 && o.suggest ? '<div class="sugs" id="fsug" style="grid-column:span 2"></div>' : "")).join("") + "</div>" : "") +
+        (i === 0 && o.suggest ? '<div class="sugs" id="fsug" style="grid-column:span 2"></div>' : "")).join("") + (o.extra || "") + "</div>" : "") +
       '<div class="err" id="ferr"></div>' +
       acts.map((a, i) => '<button class="' + (a.style || "cta") + '" data-i="' + i + '">' + esc(a.label) + "</button>").join("") +
       '<button class="link mut full" data-i="-1">Annuleer</button></div>';
     document.body.appendChild(el);
     requestAnimationFrame(() => el.classList.add("show"));
-    const close = () => { el.classList.remove("show"); setTimeout(() => el.remove(), 220); };
+    let acted = false;
+    const close = () => { if (!acted && o.onCancel) o.onCancel(); el.classList.remove("show"); setTimeout(() => el.remove(), 220); };
     const err = (m) => { el.querySelector("#ferr").textContent = m; };
     const vals = () => fields.map((f, k) => { const x = el.querySelector("#f" + k); return f.toggle ? (x.classList.contains("on") ? "1" : "") : x.value; });
     let sugs = [];
@@ -144,12 +182,14 @@ function suggestion(data, ex) {
       el.querySelector("#fsug").innerHTML = sugs.length ? '<div class="lab">AL IN JE ANDERE WORKOUTS</div>' + sugs.map((s, i) =>
         '<button class="opt sug" data-s="' + i + '"><span>' + esc(s.label) + '</span><span class="u">' + esc(s.sub || "") + "</span></button>").join("") : "";
     };
-    el.addEventListener("input", () => { err(""); showSugs(); });
+    el.addEventListener("input", () => { err(""); showSugs(); if (o.onInput) o.onInput(vals(), el); });
     el.addEventListener("click", (e) => {
       e.stopPropagation();
       if (e.target === el) return close();
       const sb = e.target.closest("button[data-s]");
       if (sb) { sugs[+sb.dataset.s].run(); return close(); }
+      const sw = e.target.closest("[data-sw]");
+      if (sw) { el.querySelector("#f0").value = sw.dataset.sw; err(""); if (o.onInput) o.onInput(vals(), el); return; }
       const tg = e.target.closest(".tog");
       if (tg) { tg.classList.toggle("on"); err(""); return; }
       const b = e.target.closest("button[data-i]");
@@ -157,11 +197,11 @@ function suggestion(data, ex) {
       const i = +b.dataset.i;
       if (i < 0) return close();
       if (acts[i].run(vals(), err) === false) return;
-      close();
+      acted = true; close();
     });
     // Direct focussen (nog binnen de tik), anders opent iOS het toetsenbord niet.
     const first = el.querySelector("input");
-    if (first) { first.focus(); first.select(); }
+    if (first && !o.noFocus) { first.focus(); first.select(); }
   }
   function confirmSheet(title, text, label, run) {
     sheet({ title, text, actions: [{ label, style: "cta red", run }] });
@@ -214,13 +254,14 @@ function suggestion(data, ex) {
       (DATA.routines.length ? "" : '<p class="empty">Nog geen routines. Maak hieronder je eerste.</p>') +
       DATA.routines.map((r) => {
         const ups = r.exerciseIds.filter((id) => DATA.exercises[id] && suggestion(DATA, DATA.exercises[id]).type === "up").length;
-        const doneToday = r.exerciseIds.filter((id) => setsOn(DATA, id, today()).length).length;
+        const doneToday = routinesOn(DATA, today()).includes(r.id) ? r.exerciseIds.filter((id) => setsOn(DATA, id, today()).length).length : 0;
         const right = doneToday ? '<span class="chip outline">✓ ' + doneToday + "/" + r.exerciseIds.length + "</span>" : ups ? '<span class="chip">' + ups + " ↑</span>" : '<span class="chev">›</span>';
         return '<button class="card row" data-act="openRoutine" data-arg="' + r.id + '"><span class="bar-acc"></span><div class="grow"><div class="title">' + esc(r.name) +
           '</div><div class="sub">' + r.exerciseIds.length + " oefeningen · laatst " + niceDate(routineLastDate(DATA, r)) + "</div></div>" + right + "</button>";
       }).join("") +
       '<button class="ghost" data-act="newRoutine">+ Nieuwe routine</button>' +
-      (IS_WEB_APP ? '<button class="link mut full" data-act="backup">Back-up & importeren</button>' : "");
+      '<div class="links">' + (IS_WEB_APP ? '<button class="link mut" data-act="backup">Back-up & importeren</button><span>·</span>' : "") +
+      '<button class="link mut" data-act="color">Kleur</button></div>';
   };
 
   S.routine = (c) => {
@@ -300,12 +341,12 @@ function suggestion(data, ex) {
     const dates = Object.keys(by).sort();
     const ctx = cv.getContext("2d");
     const g = ctx.createLinearGradient(0, 0, 0, 130);
-    g.addColorStop(0, "rgba(212,255,58,.45)"); g.addColorStop(1, "rgba(212,255,58,0)");
+    g.addColorStop(0, "rgba(" + ACC.rgb + ",.45)"); g.addColorStop(1, "rgba(" + ACC.rgb + ",0)");
     const vals = dates.map((d) => by[d]);
     chart = new Chart(cv, {
       type: "line",
-      data: { labels: dates.map(niceDate), datasets: [{ data: vals, borderColor: "#D4FF3A", backgroundColor: g, fill: true, cubicInterpolationMode: "monotone", borderWidth: 3,
-        pointRadius: (p) => (p.dataIndex === vals.length - 1 ? 5 : 0), pointBackgroundColor: "#D4FF3A" }] },
+      data: { labels: dates.map(niceDate), datasets: [{ data: vals, borderColor: ACC.hex, backgroundColor: g, fill: true, cubicInterpolationMode: "monotone", borderWidth: 3,
+        pointRadius: (p) => (p.dataIndex === vals.length - 1 ? 5 : 0), pointBackgroundColor: ACC.hex }] },
       options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false },
         tooltip: { displayColors: false, callbacks: { label: (t) => fmt(t.parsed.y) + (ex.bw ? " reps" : " kg") } } },
         scales: { x: { display: false }, y: { min: Math.max(0, Math.floor(Math.min.apply(null, vals) - 5)), grid: { color: "#26262B" }, border: { display: false },
@@ -350,7 +391,7 @@ function suggestion(data, ex) {
       if (!d || typeof d.exercises !== "object" || !Array.isArray(d.routines) || !Array.isArray(d.logs)) { toast("Geen geldig GymTracker-bestand"); return; }
       confirmSheet("Data vervangen?", "Het bestand bevat " + d.routines.length + " workouts, " + Object.keys(d.exercises).length + " oefeningen en " + d.logs.length +
         " sets. Wat nu in de app staat wordt vervangen.", "Importeer", () => {
-        DATA = d; stack = [{ s: "home" }]; st = null; save(); render(true); toast("Geïmporteerd");
+        DATA = d; stack = [{ s: "home" }]; st = null; applyAccent(DATA.accent); save(); render(true); toast("Geïmporteerd");
       });
     };
     rd.readAsText(file);
@@ -437,6 +478,24 @@ function suggestion(data, ex) {
     backup: () => sheet({ title: "Back-up", text: "Je data staat alleen op deze telefoon. Bewaar af en toe een back-up in Bestanden, of importeer je data uit Scriptable (iCloud Drive › Scriptable › GymTracker › data.json).",
       actions: [{ label: "Exporteer back-up", run: () => { exportData(); } },
         { label: "Importeer bestand", style: "cta dark", run: () => { const f = $("#file"); f.value = ""; f.click(); } }] }),
+    color: () => {
+      const old = ACC.hex;
+      const PRESETS = ["#D4FF3A", "#3DFFB0", "#3AA8FF", "#A78BFA", "#FF4FA3", "#FF7A1A", "#FFD60A", "#F5F5F5"];
+      const mark = (el, c) => el.querySelectorAll(".sw").forEach((b) => b.classList.toggle("on", b.dataset.sw === c));
+      sheet({ title: "Kleur", text: "Kies een kleur of typ een hexcode, bijvoorbeeld #FF7A1A.", noFocus: true,
+        fields: [{ label: "HEXCODE", value: old, ph: DEFAULT_ACC }],
+        extra: '<div class="swatches">' + PRESETS.map((c) => '<button type="button" class="sw' + (c === old ? " on" : "") + '" data-sw="' + c + '" style="background:' + c + '"></button>').join("") + "</div>",
+        onInput: (v, el) => { const c = normHex(v[0]); if (c) applyAccent(c); mark(el, c); },
+        onCancel: () => applyAccent(old),
+        actions: [{ label: "Opslaan", run: (v, err) => {
+          const c = normHex(v[0]);
+          if (!c) { err("Geen geldige hexcode. Gebruik 6 tekens, bijv. #FF7A1A."); return false; }
+          if (c === DEFAULT_ACC) delete DATA.accent; else DATA.accent = c;
+          applyAccent(c); save(); render(); toast("Kleur opgeslagen");
+        } }, { label: "Standaard (lime)", style: "cta dark", run: () => {
+          delete DATA.accent; applyAccent(DEFAULT_ACC); save(); render();
+        } }] });
+    },
     adj: (a) => {
       const ex = curEx();
       if (a === "w-") st.w = Math.max(0, Math.round((st.w - ex.step) * 100) / 100);
@@ -450,7 +509,7 @@ function suggestion(data, ex) {
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       const sug = suggestion(DATA, ex);
       const n = setsOn(DATA, ex.id, today()).length;
-      DATA.logs.push({ id: uid(), date: today(), ts: Date.now(), exerciseId: ex.id, weight: ex.bw ? 0 : st.w, reps: st.r });
+      DATA.logs.push({ id: uid(), date: today(), ts: Date.now(), exerciseId: ex.id, weight: ex.bw ? 0 : st.w, reps: st.r, rid: cur().rid });
       if (sug.reps[n + 1]) st.r = sug.reps[n + 1];
       save(); render();
       toast(n + 1 >= ex.sets ? "Laatste set gehaald" : "Set " + (n + 1) + " opgeslagen");
@@ -484,6 +543,48 @@ function suggestion(data, ex) {
     if (e.target.id === "inR") e.target.value = st.r;
     if (e.target.id === "inW" || e.target.id === "inR") fitInputs();
   });
+  // Vanaf de linkerrand naar rechts vegen = terug (zoals in gewone iPhone-apps).
+  let swipe = null;
+  const resetSwipe = (root) => { root.style.transition = root.style.transform = root.style.opacity = ""; };
+  document.addEventListener("touchstart", (e) => {
+    swipe = null;
+    if (stack.length < 2 || e.touches.length !== 1 || document.querySelector(".overlay")) return;
+    const t = e.touches[0];
+    if (t.clientX <= 30) swipe = { x: t.clientX, y: t.clientY, dx: 0, on: false };
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (!swipe) return;
+    const t = e.touches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    if (!swipe.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > dx) { swipe = null; return; }
+      if (dx < 10) return;
+      swipe.on = true;
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    }
+    e.preventDefault();
+    swipe.dx = Math.max(0, dx);
+    const root = $("#app");
+    root.style.transition = "none";
+    root.style.transform = "translateX(" + swipe.dx + "px)";
+    root.style.opacity = String(1 - Math.min(0.5, swipe.dx / innerWidth));
+  }, { passive: false });
+  const endSwipe = () => {
+    if (!swipe) return;
+    const s = swipe, root = $("#app");
+    swipe = null;
+    if (!s.on) return;
+    root.style.transition = "transform .16s ease-out, opacity .16s";
+    if (s.dx > Math.min(90, innerWidth * 0.25)) {
+      root.style.transform = "translateX(" + innerWidth + "px)"; root.style.opacity = "0";
+      setTimeout(() => { resetSwipe(root); back(); }, 160);
+    } else {
+      root.style.transform = ""; root.style.opacity = "";
+      setTimeout(() => resetSwipe(root), 170);
+    }
+  };
+  document.addEventListener("touchend", endSwipe);
+  document.addEventListener("touchcancel", endSwipe);
+
   const fileIn = $("#file");
   if (fileIn) fileIn.addEventListener("change", () => { if (fileIn.files[0]) importFile(fileIn.files[0]); });
   render(true);
