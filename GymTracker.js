@@ -646,7 +646,7 @@ const CSS = `
 :root{--bg:#0B0B0C;--card:#17171A;--card2:#1E1E22;--btn:#26262B;--fg:#F5F5F5;--mut:#8A8A8F;--acc:#D4FF3A;--ink:#111;--red:#FF5A4E}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
 html,body{background:var(--bg);color:var(--fg);font-family:-apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
-body{padding:calc(env(safe-area-inset-top) + 6px) 20px calc(env(safe-area-inset-bottom) + 28px);min-height:100vh}
+body{padding:calc(env(safe-area-inset-top) + 14px) 20px calc(env(safe-area-inset-bottom) + 28px);min-height:100vh}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
 #app{display:flex;flex-direction:column;gap:12px;max-width:520px;margin:0 auto}
 #app.in{animation:in .22s ease-out}
@@ -744,6 +744,9 @@ input.v::placeholder{color:#4A4A50}
 .tog.on i:after{transform:translateX(20px);background:var(--ink)}
 .toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 10px);transform:translate(-50%,-30px);opacity:0;background:var(--acc);color:var(--ink);font-weight:800;font-size:14px;padding:10px 18px;border-radius:999px;transition:.25s;z-index:20;pointer-events:none;white-space:nowrap}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+/* Vaste balk achter klok en batterij: content schuift er niet meer zichtbaar onder door. */
+body:before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--bg);z-index:5;pointer-events:none}
+body:after{content:"";position:fixed;top:env(safe-area-inset-top);left:0;right:0;height:14px;background:linear-gradient(var(--bg),rgba(11,11,12,0));z-index:5;pointer-events:none}
 .links{display:flex;justify-content:center;align-items:center;gap:10px;color:var(--mut)}
 .swatches{display:flex;flex-wrap:wrap;gap:10px;grid-column:span 2}
 .sw{width:40px;height:40px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(255,255,255,.12)}
